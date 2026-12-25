@@ -11,7 +11,7 @@ export function ColorPickerPopover({ color, onChange, presetColors }: ColorPicke
   const [open, setOpen] = useState(false);
   const [hexInput, setHexInput] = useState(color);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const isCustom = !presetColors.some((c) =>
     (typeof c === 'string' ? c : c.value) === color
@@ -33,7 +33,17 @@ export function ColorPickerPopover({ color, onChange, presetColors }: ColorPicke
   useEffect(() => {
     if (open) {
       document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
+      // Capture phase, so Esc closes the picker before any tool treats it as "deselect"
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        setOpen(false);
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => {
+        document.removeEventListener('mousedown', handleClickOutside);
+        window.removeEventListener('keydown', onKey, true);
+      };
     }
   }, [open, handleClickOutside]);
 
@@ -44,7 +54,10 @@ export function ColorPickerPopover({ color, onChange, presetColors }: ColorPicke
       let left = rect.left + rect.width / 2 - popoverWidth / 2;
       if (left < 4) left = 4;
       if (left + popoverWidth > window.innerWidth - 4) left = window.innerWidth - popoverWidth - 4;
-      setPos({ top: rect.bottom + 6, left });
+      const popoverHeight = 196;
+      let top = rect.bottom + 6;
+      if (top + popoverHeight > window.innerHeight - 4) top = Math.max(4, rect.top - popoverHeight - 6);
+      setPos({ top, left });
     }
     setOpen(!open);
   };
@@ -62,17 +75,19 @@ export function ColorPickerPopover({ color, onChange, presetColors }: ColorPicke
 
   return (
     <>
-      <div
+      <button
+        type="button"
         ref={triggerRef}
+        aria-expanded={open}
         className={`color-swatch-custom ${isCustom ? 'color-swatch-active' : ''}`}
         title="Custom color"
         onClick={toggleOpen}
       >
-        <div
+        <span
           className="color-swatch-custom-inner"
           style={{ background: isCustom ? color : undefined }}
         />
-      </div>
+      </button>
       {open && pos && (
         <div
           ref={popoverRef}
@@ -94,7 +109,6 @@ export function ColorPickerPopover({ color, onChange, presetColors }: ColorPicke
               onBlur={(e) => commitHex(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') commitHex((e.target as HTMLInputElement).value);
-                if (e.key === 'Escape') setOpen(false);
               }}
               spellCheck={false}
             />

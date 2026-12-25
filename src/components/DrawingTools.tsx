@@ -8,6 +8,7 @@ import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../
 
 import type { ActiveTool } from './Sidebar';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { isTypingTarget } from '../keyboard';
 import { NumericInput } from './NumericInput';
 
 interface DrawingToolsProps {
@@ -383,8 +384,7 @@ export function DrawingTools({ map, store, activeTool, setActiveTool }: DrawingT
   useEffect(() => {
     if (!active) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (isTypingTarget(e)) return;
 
       const mod = e.metaKey || e.ctrlKey;
 

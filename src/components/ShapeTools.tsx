@@ -16,6 +16,7 @@ import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../
 import { NumericInput } from './NumericInput';
 import { snapTo45, snapSquare, snapCircle } from '../snap';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { isTypingTarget } from '../keyboard';
 
 interface ShapeToolsProps {
   map: maplibregl.Map | null;
@@ -1228,8 +1229,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
     if (!isShapeTool) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (isTypingTarget(e)) return;
 
       const mod = e.metaKey || e.ctrlKey;
 
@@ -1335,6 +1335,8 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
             } else {
               lineVerticesRef.current = [];
               drawStartRef.current = null;
+              // Otherwise the first click with the new tool only deselects the old shape
+              setSelectedId(null);
               setActiveTool(tool.id);
             }
           }}
@@ -1460,7 +1462,10 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
               }}
               className="style-slider"
             />
-            <span className="style-value">{strokeWidth}px</span>
+            <NumericInput
+              value={strokeWidth} min={0} max={8} step={0.5} unit="px" label="Stroke width"
+              onChange={(val) => { setStrokeWidth(val); applyStyle({ strokeWidth: val }); }}
+            />
           </div>
 
           {/* Stroke style (solid / dashed / dotted) */}
@@ -1509,7 +1514,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
 
               <div className="style-row">
                 <label className="style-label">Pattern</label>
-                <div className="stroke-style-options">
+                <div className="stroke-style-toggle">
                   {([
                     { value: 'solid' as FillPattern, label: 'Solid', svg: '<rect x="2" y="2" width="28" height="12" fill="currentColor" opacity="0.3"/>' },
                     { value: 'hatch' as FillPattern, label: 'Hatch', svg: '<rect x="2" y="2" width="28" height="12" fill="currentColor" opacity="0.08"/><line x1="4" y1="14" x2="10" y2="2" stroke="currentColor" stroke-width="1" opacity="0.5"/><line x1="10" y1="14" x2="16" y2="2" stroke="currentColor" stroke-width="1" opacity="0.5"/><line x1="16" y1="14" x2="22" y2="2" stroke="currentColor" stroke-width="1" opacity="0.5"/><line x1="22" y1="14" x2="28" y2="2" stroke="currentColor" stroke-width="1" opacity="0.5"/>' },
@@ -1517,7 +1522,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
                   ]).map((opt) => (
                     <button
                       key={opt.value}
-                      className={`stroke-style-btn ${fillPattern === opt.value ? 'stroke-style-btn-active' : ''}`}
+                      className={`stroke-style-btn ${fillPattern === opt.value ? 'stroke-style-btn-on' : ''}`}
                       onClick={() => { setFillPattern(opt.value); applyStyle({ fillPattern: opt.value }); }}
                       title={opt.label}
                     >
@@ -1543,7 +1548,10 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
                     }}
                     className="style-slider"
                   />
-                  <span className="style-value">{hatchScale.toFixed(1)}x</span>
+                  <NumericInput
+                    value={hatchScale} min={0.3} max={3} step={0.1} unit="x" label="Pattern scale"
+                    onChange={(val) => { setHatchScale(val); applyStyle({ hatchScale: val }); }}
+                  />
                 </div>
               )}
 
@@ -1562,7 +1570,10 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
                   }}
                   className="style-slider"
                 />
-                <span className="style-value">{Math.round(fillOpacity * 100)}%</span>
+                <NumericInput
+                  value={Math.round(fillOpacity * 100)} min={0} max={100} unit="%" label="Fill opacity"
+                  onChange={(val) => { setFillOpacity(val / 100); applyStyle({ fillOpacity: val / 100 }); }}
+                />
               </div>
             </>
           ) : null}

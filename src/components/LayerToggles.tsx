@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type maplibregl from 'maplibre-gl';
+import { NumericInput } from './NumericInput';
 
 interface LayerTogglesProps {
   map: maplibregl.Map | null;
@@ -139,8 +140,10 @@ export function LayerToggles({ map }: LayerTogglesProps) {
     return initial;
   });
 
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [boundaryWidth, setBoundaryWidth] = useState(1);
+  // The layer whose settings are open (one at a time)
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  // null until changed: country and state lines start at different widths
+  const [boundaryWidth, setBoundaryWidth] = useState<number | null>(null);
   const [opacities, setOpacities] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
     for (const key of Object.keys(LAYER_GROUPS)) {
@@ -172,6 +175,9 @@ export function LayerToggles({ map }: LayerTogglesProps) {
     const next = !satelliteOn;
     setSatelliteOn(next);
     map.setPaintProperty('satellite', 'raster-opacity', next ? satelliteOpacity : 0);
+    // Imagery starts faint, so show its opacity slider as soon as it's on
+    if (next) setOpenKey('satellite');
+    else if (openKey === 'satellite') setOpenKey(null);
   };
 
   const changeSatelliteOpacity = (val: number) => {
@@ -187,6 +193,14 @@ export function LayerToggles({ map }: LayerTogglesProps) {
       if (map.getLayer(layerId)) {
         map.setLayoutProperty(layerId, 'visibility', value);
       }
+    }
+  };
+
+  const changeBoundaryWidth = (val: number) => {
+    setBoundaryWidth(val);
+    if (!map) return;
+    for (const id of ['boundaries_country', 'boundaries']) {
+      if (map.getLayer(id)) map.setPaintProperty(id, 'line-width', val);
     }
   };
 
@@ -229,75 +243,99 @@ export function LayerToggles({ map }: LayerTogglesProps) {
     });
   };
 
-  return (
-    <div className="layer-toggles">
-      {/* Satellite imagery */}
-      <div className="layer-group">
-        <div className="layer-toggle-row">
-          <label className="layer-toggle">
-            <input
-              type="checkbox"
-              checked={satelliteOn}
-              onChange={toggleSatellite}
-            />
-            <span className="toggle-track">
-              <span className="toggle-thumb" />
-            </span>
-            <span className="toggle-label">Satellite</span>
-          </label>
-        </div>
-        {satelliteOn && (
-          <div className="layer-children" style={{ borderLeft: 'none', marginLeft: 0, paddingLeft: 0 }}>
-            <div className="layer-slider-row">
-              <span className="layer-slider-label">Opacity</span>
-              <input
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.05"
-                value={satelliteOpacity}
-                onChange={(e) => changeSatelliteOpacity(Number(e.target.value))}
-                className="layer-slider"
-              />
-              <span className="layer-slider-value">{Math.round(satelliteOpacity * 100)}%</span>
-            </div>
-          </div>
-        )}
-      </div>
+  const layers = [
+    { key: 'satellite', label: 'Satellite', on: satelliteOn, toggle: toggleSatellite },
+    ...Object.entries(LAYER_GROUPS).map(([key, group]) => ({
+      key, label: group.label, on: visibility[key], toggle: () => toggleGroup(key),
+    })),
+  ];
 
-      {Object.entries(LAYER_GROUPS).map(([key, group]) => (
-        <div key={key} className="layer-group">
-          <div className="layer-toggle-row">
+  const openLayer = layers.find((l) => l.key === openKey);
+  const openChildren = openKey ? LAYER_GROUPS[openKey]?.children : undefined;
+  const openOpacity = openKey === 'satellite' ? satelliteOpacity : opacities[openKey ?? ''];
+  const minOpacity = openKey === 'satellite' ? 0.05 : 0;
+  const changeOpenOpacity = (val: number) => {
+    if (openKey === 'satellite') changeSatelliteOpacity(val);
+    else if (openKey) changeOpacity(openKey, val);
+  };
+
+  return (
+    <div>
+      <div className="layer-grid">
+        {layers.map(({ key, label, on, toggle }) => (
+          <div key={key} className="layer-cell">
             <label className="layer-toggle">
-              <input
-                type="checkbox"
-                checked={visibility[key]}
-                onChange={() => toggleGroup(key)}
-              />
-              <span className="toggle-track">
-                <span className="toggle-thumb" />
+              <input type="checkbox" checked={on} onChange={toggle} />
+              <span className="toggle-track toggle-track-small">
+                <span className="toggle-thumb toggle-thumb-small" />
               </span>
-              <span className="toggle-label">{group.label}</span>
+              <span className="toggle-label">{label}</span>
             </label>
             <button
-              className={`layer-chevron-btn ${expanded[key] ? 'layer-chevron-open' : ''}`}
-              onClick={() => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))}
-              title={`${group.label} options`}
+              className={`layer-settings-btn ${openKey === key ? 'layer-settings-btn-on' : ''}`}
+              onClick={() => setOpenKey(openKey === key ? null : key)}
+              aria-expanded={openKey === key}
+              aria-label={`${label} opacity and settings`}
+              title={`${label} opacity and settings`}
             >
-              <svg className="chevron-icon" viewBox="0 0 10 6" width="10" height="6">
-                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="2" />
+                <circle cx="6" cy="11" r="2" />
               </svg>
             </button>
           </div>
-          {expanded[key] && (
-            <div className="layer-children">
-              {/* Child toggles (if any) */}
-              {group.children && Object.entries(group.children).map(([childKey, child]) => (
+        ))}
+      </div>
+
+      {openLayer && (
+        <div className="layer-settings">
+          <div className="layer-settings-title">{openLayer.label}</div>
+          <div className="style-row">
+            <span className="style-label">Opacity</span>
+            <input
+              type="range"
+              min={minOpacity}
+              max="1"
+              step="0.05"
+              value={openOpacity}
+              onChange={(e) => changeOpenOpacity(Number(e.target.value))}
+              className="style-slider"
+              aria-label={`${openLayer.label} opacity`}
+            />
+            <NumericInput
+              value={Math.round(openOpacity * 100)} min={minOpacity * 100} max={100} unit="%"
+              label={`${openLayer.label} opacity`}
+              onChange={(v) => changeOpenOpacity(v / 100)}
+            />
+          </div>
+          {openKey === 'boundaries' && (
+            <div className="style-row">
+              <span className="style-label">Thickness</span>
+              <input
+                type="range"
+                min="0.2"
+                max="5"
+                step="0.1"
+                value={boundaryWidth ?? 0.5}
+                onChange={(e) => changeBoundaryWidth(Number(e.target.value))}
+                className="style-slider"
+                aria-label="Boundary thickness"
+              />
+              <NumericInput
+                value={boundaryWidth} min={0.2} max={5} step={0.1} unit="px" label="Boundary thickness"
+                onChange={changeBoundaryWidth}
+              />
+            </div>
+          )}
+          {openKey && openChildren && (
+            <div className="layer-grid">
+              {Object.entries(openChildren).map(([childKey, child]) => (
                 <label key={childKey} className="layer-toggle layer-toggle-child">
                   <input
                     type="checkbox"
                     checked={visibility[childKey]}
-                    onChange={() => toggleChild(key, childKey)}
+                    onChange={() => toggleChild(openKey, childKey)}
                   />
                   <span className="toggle-track toggle-track-small">
                     <span className="toggle-thumb toggle-thumb-small" />
@@ -305,49 +343,10 @@ export function LayerToggles({ map }: LayerTogglesProps) {
                   <span className="toggle-label">{child.label}</span>
                 </label>
               ))}
-              {/* Boundary thickness (boundaries only) */}
-              {key === 'boundaries' && (
-                <div className="layer-slider-row">
-                  <span className="layer-slider-label">Thickness</span>
-                  <input
-                    type="range"
-                    min="0.2"
-                    max="5"
-                    step="0.1"
-                    value={boundaryWidth}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setBoundaryWidth(val);
-                      if (!map) return;
-                      for (const id of ['boundaries_country', 'boundaries']) {
-                        if (map.getLayer(id)) {
-                          map.setPaintProperty(id, 'line-width', val);
-                        }
-                      }
-                    }}
-                    className="layer-slider"
-                  />
-                  <span className="layer-slider-value">{boundaryWidth.toFixed(1)}</span>
-                </div>
-              )}
-              {/* Opacity slider (all groups) */}
-              <div className="layer-slider-row">
-                <span className="layer-slider-label">Opacity</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={opacities[key]}
-                  onChange={(e) => changeOpacity(key, Number(e.target.value))}
-                  className="layer-slider"
-                />
-                <span className="layer-slider-value">{Math.round(opacities[key] * 100)}%</span>
-              </div>
             </div>
           )}
         </div>
-      ))}
+      )}
     </div>
   );
 }

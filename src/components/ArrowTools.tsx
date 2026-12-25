@@ -9,6 +9,8 @@ import { isSpaceHeld, subscribeSpace } from '../spacebar';
 import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../crossSelect';
 import { snapTo45 } from '../snap';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { isTypingTarget } from '../keyboard';
+import { NumericInput } from './NumericInput';
 
 interface ArrowToolsProps {
   map: maplibregl.Map | null;
@@ -407,8 +409,7 @@ export function ArrowTools({ map, store, activeTool, setActiveTool }: ArrowTools
     if (!active) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (isTypingTarget(e)) return;
 
       const mod = e.metaKey || e.ctrlKey;
 
@@ -574,7 +575,10 @@ export function ArrowTools({ map, store, activeTool, setActiveTool }: ArrowTools
               }}
               className="style-slider"
             />
-            <span className="style-value">{strokeWidth}px</span>
+            <NumericInput
+              value={strokeWidth} min={0} max={8} step={0.5} unit="px" label="Arrow width"
+              onChange={(val) => { setStrokeWidth(val); applyStyle({ strokeWidth: val }); }}
+            />
           </div>
 
           {/* Stroke style */}
@@ -639,7 +643,10 @@ export function ArrowTools({ map, store, activeTool, setActiveTool }: ArrowTools
               }}
               className="style-slider"
             />
-            <span className="style-value">{headScale.toFixed(1)}x</span>
+            <NumericInput
+              value={headScale} min={0.2} max={3} step={0.1} unit="x" label="Arrowhead size"
+              onChange={(val) => { setHeadScale(val); applyStyle({ headScale: val }); }}
+            />
           </div>
 
           {/* Undo / Redo */}

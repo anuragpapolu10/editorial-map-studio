@@ -460,6 +460,8 @@ export function MapView({ onMapReady, overlay, legendEntries = [], heatmapLegend
       if (zoomOut) zoomOut.title = 'Zoom out';
     }, 100);
 
+    // Show the map centre until the cursor first moves over the map
+    setCoords(map.getCenter());
     map.on('mousemove', (e) => {
       setCoords({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });

@@ -1,4 +1,5 @@
 import type maplibregl from 'maplibre-gl';
+import { NumericInput } from './NumericInput';
 import type { OverlaySettings, AspectRatio } from '../App';
 import { RATIO_VALUES } from '../App';
 import { computeScaleBar } from '../scalebar';
@@ -1530,7 +1531,7 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
 
       {/* Subtitle size */}
       <div className="style-row">
-        <span className="style-label">Sub</span>
+        <span className="style-label">Subtitle</span>
         <input
           type="range"
           className="style-slider"
@@ -1631,7 +1632,10 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
             value={overlay.minimapZoomOffset}
             onChange={(e) => updateField('minimapZoomOffset', parseFloat(e.target.value))}
           />
-          <span className="style-value">{overlay.minimapZoomOffset}</span>
+          <NumericInput
+            value={overlay.minimapZoomOffset} min={-14} max={-1} step={0.5} unit="" label="Inset zoom offset"
+            onChange={(v) => updateField('minimapZoomOffset', v)}
+          />
         </div>
         <div className="style-row">
           <span className="style-label">Size</span>
@@ -1644,7 +1648,10 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
             value={overlay.minimapSize}
             onChange={(e) => updateField('minimapSize', parseInt(e.target.value))}
           />
-          <span className="style-value">{overlay.minimapSize}px</span>
+          <NumericInput
+            value={overlay.minimapSize} min={120} max={400} step={10} unit="px" label="Inset size"
+            onChange={(v) => updateField('minimapSize', v)}
+          />
         </div>
         <div style={{ marginTop: 6 }}>
           <button
@@ -1661,7 +1668,7 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
               }
             }}
           >Recenter inset</button>
-          <span style={{ fontSize: 11, color: '#888', marginLeft: 6 }}>Drag to pan</span>
+          <span style={{ fontSize: 11, color: '#6b6b6b', marginLeft: 6 }}>Drag to pan</span>
         </div>
         <div style={{ marginTop: 14 }}>
           <label className="layer-toggle">
@@ -1723,7 +1730,7 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
           Export PNG (layers)
         </button>
       </div>
-      <p style={{ margin: '8px 0 0', fontSize: 11, color: '#888', lineHeight: 1.4 }}>
+      <p style={{ margin: '8px 0 0', fontSize: 11, color: '#6b6b6b', lineHeight: 1.4 }}>
         Exports may take a minute to gather all map tiles and render. Please be patient.
       </p>
 

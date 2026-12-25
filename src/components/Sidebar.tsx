@@ -10,12 +10,14 @@ import { ExportTools } from './ExportTools';
 import { LegendBuilder } from './LegendBuilder';
 import { DataTools } from './DataTools';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { NumericInput } from './NumericInput';
 import { AnnotationStore } from '../annotations';
 import { ShapeStore } from '../shapes';
 import { MarkerStore } from '../markers';
 import { ArrowStore } from '../arrows';
 import { hitTestAllTools, hitTestAllToolsInBox, setPending } from '../crossSelect';
 import { isSpaceHeld, subscribeSpace } from '../spacebar';
+import { isTypingTarget } from '../keyboard';
 import type { StrokeStyle } from '../shapes';
 import type { OverlaySettings, AspectRatio } from '../App';
 import type { LegendEntry } from '../legend';
@@ -58,17 +60,19 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
   const [, bump] = useState(0);
   const forceUpdate = () => bump(n => n + 1);
   const selectionRef = useRef<SelectionItem[]>([]);
+  const exportRef = useRef<HTMLDivElement>(null);
   selectionRef.current = selection;
 
   // Clear multi-selection when switching away from select tool
   useEffect(() => { if (activeTool !== 'select') setSelection([]); }, [activeTool]);
 
-  // Delete selected items
+  // Delete removes the selected items, Esc clears the selection
   useEffect(() => {
     if (activeTool !== 'select') return;
     const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
+      if (e.key === 'Escape') { setSelection([]); return; }
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
       const sel = selectionRef.current;
       if (sel.length === 0) return;
       e.preventDefault();
@@ -87,9 +91,8 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
   // V key shortcut to switch to select tool
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'v' || e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key.toLowerCase() !== 'v' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e)) return;
       setActiveTool('select');
     };
     window.addEventListener('keydown', onKey);
@@ -109,15 +112,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       tip.className = 'map-tooltip';
       container.appendChild(tip);
     }
-    const updateTip = () => {
-      if (!tip) return;
-      const n = selectionRef.current.length;
-      tip.textContent = n > 0
-        ? `${n} item${n > 1 ? 's' : ''} selected · Shift+click to add · Delete to remove`
-        : 'Click to select · Drag to box-select · Shift+click for multiple';
-      tip.style.display = 'block';
-    };
-    updateTip();
+    tip.style.display = 'block';
 
     let marqueeDiv: HTMLDivElement | null = null;
     let dragStart: { x: number; y: number } | null = null;
@@ -188,7 +183,6 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
         } else {
           setSelection(hits);
         }
-        setTimeout(updateTip, 0);
       }
       dragStart = null;
       isDragging = false;
@@ -220,7 +214,6 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       } else if (!shift) {
         setSelection([]);
       }
-      setTimeout(updateTip, 0);
     };
 
     const unsubSpace = subscribeSpace((held) => {
@@ -245,6 +238,16 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       if (marqueeDiv) { marqueeDiv.remove(); marqueeDiv = null; }
     };
   }, [map, activeTool]);
+
+  // Keep the hint on the map in step with the selection
+  useEffect(() => {
+    if (!map || activeTool !== 'select') return;
+    const tip = map.getContainer().querySelector('.map-tooltip');
+    const n = selection.length;
+    if (tip) tip.textContent = n > 0
+      ? `${n} item${n > 1 ? 's' : ''} selected · Shift+click to add · Delete to remove · Esc to deselect`
+      : 'Click to select · Drag to box-select · Shift+click for multiple';
+  }, [map, activeTool, selection]);
 
   // Render selection highlights on the map
   useEffect(() => {
@@ -330,8 +333,17 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
   return (
     <div className="sidebar">
       <div className="sidebar-header">
-        <h1>Editorial Map Studio</h1>
-        <p>Clean & Simple Maps</p>
+        <div>
+          <h1>Editorial Map Studio</h1>
+          <p>Clean & Simple Maps</p>
+        </div>
+        <button
+          className="action-btn"
+          onClick={() => exportRef.current?.scrollIntoView()}
+          title="Go to title, format and export options"
+        >
+          Export
+        </button>
       </div>
 
       <div className="sidebar-section">
@@ -342,12 +354,14 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       <div className="sidebar-tab-bar">
         <button
           className={`sidebar-tab-btn ${tab === 'drawing' ? 'active' : ''}`}
+          aria-pressed={tab === 'drawing'}
           onClick={() => setTab('drawing')}
         >
           Drawing
         </button>
         <button
           className={`sidebar-tab-btn ${tab === 'data' ? 'active' : ''}`}
+          aria-pressed={tab === 'data'}
           onClick={() => setTab('data')}
         >
           Data
@@ -356,7 +370,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
 
       <div style={tab !== 'drawing' ? { display: 'none' } : undefined}>
         <div className="sidebar-section">
-          <h2>Layer Toggles</h2>
+          <h2>Layers</h2>
           <LayerToggles map={map} />
         </div>
 
@@ -366,7 +380,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
             <button
               className={`tool-btn ${activeTool === 'select' ? 'tool-btn-active' : ''}`}
               onClick={() => setActiveTool(activeTool === 'select' ? null : 'select')}
-              title="Select tool — click on any element to select it"
+              title="Select tool — click on any element to select it (V)"
             >
               <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor">
                 <path d="M5 2l10 8-5 1.5L7.5 17z"/>
@@ -405,6 +419,11 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
             const hasMarker = selection.some(s => s.tool === 'marker');
             const hasShape = selection.some(s => s.tool === 'rectangle' || s.tool === 'ellipse' || s.tool === 'line' || s.tool === 'pen' || s.tool === 'brush');
             const hasArrow = selection.some(s => s.tool === 'arrow');
+            const isFillable = (item: SelectionItem) => {
+              const s = shapeStore.getAll().find(s => s.id === item.id);
+              return !!s && s.type !== 'line';
+            };
+            const hasFillable = selection.some(isFillable);
             const hasStrokeable = hasShape || hasArrow;
 
             const getCommonColor = (): string | null => {
@@ -453,7 +472,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
             const getCommonFill = (): string | null => {
               let common: string | null = null;
               for (const item of selection) {
-                if (item.tool === 'text' || item.tool === 'marker' || item.tool === 'arrow') continue;
+                if (!isFillable(item)) continue;
                 const s = shapeStore.getAll().find(s => s.id === item.id);
                 if (!s) continue;
                 if (common === null) common = s.fill;
@@ -465,7 +484,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
             const getCommonFillOpacity = (): number | null => {
               let common: number | null = null;
               for (const item of selection) {
-                if (item.tool === 'text' || item.tool === 'marker' || item.tool === 'arrow') continue;
+                if (!isFillable(item)) continue;
                 const s = shapeStore.getAll().find(s => s.id === item.id);
                 if (!s) continue;
                 if (common === null) common = s.fillOpacity;
@@ -502,18 +521,14 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
 
             const applyFill = (fill: string) => {
               for (const item of selection) {
-                if (item.tool !== 'text' && item.tool !== 'marker' && item.tool !== 'arrow') {
-                  shapeStore.update(item.id, { fill });
-                }
+                if (isFillable(item)) shapeStore.update(item.id, { fill });
               }
               forceUpdate();
             };
 
             const applyFillOpacity = (fillOpacity: number) => {
               for (const item of selection) {
-                if (item.tool !== 'text' && item.tool !== 'marker' && item.tool !== 'arrow') {
-                  shapeStore.update(item.id, { fillOpacity });
-                }
+                if (isFillable(item)) shapeStore.update(item.id, { fillOpacity });
               }
               forceUpdate();
             };
@@ -602,7 +617,10 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
                       onChange={(e) => applyStrokeWidth(Number(e.target.value))}
                       className="style-slider"
                     />
-                    <span className="style-value">{commonStrokeWidth != null ? `${commonStrokeWidth}px` : 'mixed'}</span>
+                    <NumericInput
+                      value={commonStrokeWidth} min={0} max={8} step={0.5} unit="px" label="Stroke width"
+                      onChange={applyStrokeWidth}
+                    />
                   </div>
                 )}
 
@@ -630,7 +648,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
                 )}
 
                 {/* Fill color — shapes only */}
-                {hasShape && (
+                {hasFillable && (
                   <div className="style-row">
                     <label className="style-label">Fill</label>
                     <div className="color-swatches">
@@ -653,7 +671,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
                 )}
 
                 {/* Fill opacity — shapes only */}
-                {hasShape && (
+                {hasFillable && (
                   <div className="style-row">
                     <label className="style-label">Opacity</label>
                     <input
@@ -665,7 +683,11 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
                       onChange={(e) => applyFillOpacity(Number(e.target.value))}
                       className="style-slider"
                     />
-                    <span className="style-value">{commonFillOpacity != null ? `${Math.round(commonFillOpacity * 100)}%` : 'mixed'}</span>
+                    <NumericInput
+                      value={commonFillOpacity === null ? null : Math.round(commonFillOpacity * 100)}
+                      min={0} max={100} unit="%" label="Fill opacity"
+                      onChange={(v) => applyFillOpacity(v / 100)}
+                    />
                   </div>
                 )}
               </div>
@@ -683,7 +705,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
         <DataTools map={map} onHeatmapLegend={onHeatmapLegend} />
       </div>
 
-      <div className="sidebar-section">
+      <div className="sidebar-section" ref={exportRef}>
         <h2>Export</h2>
         <ExportTools
           map={map}

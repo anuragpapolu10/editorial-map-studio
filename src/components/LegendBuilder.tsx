@@ -1,6 +1,7 @@
 import type { LegendEntry, LegendSymbol } from '../legend';
 import { createLegendEntry } from '../legend';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { NumericInput } from './NumericInput';
 
 interface LegendBuilderProps {
   entries: LegendEntry[];
@@ -191,7 +192,10 @@ export function LegendBuilder({ entries, setEntries }: LegendBuilderProps) {
               value={entry.opacity}
               onChange={(e) => updateEntry(entry.id, { opacity: Number(e.target.value) })}
             />
-            <span className="style-value">{Math.round(entry.opacity * 100)}%</span>
+            <NumericInput
+              value={Math.round(entry.opacity * 100)} min={0} max={100} unit="%" label="Fill opacity"
+              onChange={(v) => updateEntry(entry.id, { opacity: v / 100 })}
+            />
           </div>
 
           {/* Stroke */}
@@ -204,13 +208,16 @@ export function LegendBuilder({ entries, setEntries }: LegendBuilderProps) {
               value={entry.strokeWidth}
               onChange={(e) => updateEntry(entry.id, { strokeWidth: Number(e.target.value) })}
             />
-            <span className="style-value">{entry.strokeWidth}px</span>
+            <NumericInput
+              value={entry.strokeWidth} min={0} max={4} step={0.5} unit="px" label="Stroke width"
+              onChange={(v) => updateEntry(entry.id, { strokeWidth: v })}
+            />
           </div>
 
           {entry.strokeWidth > 0 && (
             <>
               <div className="legend-entry-row">
-                <span className="style-label">S.Color</span>
+                <span className="style-label">Stroke color</span>
                 <div className="color-swatches">
                   {COLORS.map((c) => (
                     <button
@@ -228,7 +235,7 @@ export function LegendBuilder({ entries, setEntries }: LegendBuilderProps) {
                 </div>
               </div>
               <div className="legend-entry-row">
-                <span className="style-label">S.Opac</span>
+                <span className="style-label">Stroke opacity</span>
                 <input
                   type="range"
                   className="style-slider"
@@ -236,7 +243,10 @@ export function LegendBuilder({ entries, setEntries }: LegendBuilderProps) {
                   value={entry.strokeOpacity}
                   onChange={(e) => updateEntry(entry.id, { strokeOpacity: Number(e.target.value) })}
                 />
-                <span className="style-value">{Math.round(entry.strokeOpacity * 100)}%</span>
+                <NumericInput
+                  value={Math.round(entry.strokeOpacity * 100)} min={0} max={100} unit="%" label="Stroke opacity"
+                  onChange={(v) => updateEntry(entry.id, { strokeOpacity: v / 100 })}
+                />
               </div>
             </>
           )}

@@ -7,6 +7,8 @@ import type { ActiveTool } from './Sidebar';
 import { isSpaceHeld, subscribeSpace } from '../spacebar';
 import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../crossSelect';
 import { ColorPickerPopover } from './ColorPickerPopover';
+import { isTypingTarget } from '../keyboard';
+import { NumericInput } from './NumericInput';
 
 interface MarkerToolsProps {
   map: maplibregl.Map | null;
@@ -305,8 +307,7 @@ export function MarkerTools({ map, store, activeTool, setActiveTool }: MarkerToo
     if (!active) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (isTypingTarget(e)) return;
 
       const mod = e.metaKey || e.ctrlKey;
 
@@ -472,7 +473,10 @@ export function MarkerTools({ map, store, activeTool, setActiveTool }: MarkerToo
               }}
               className="style-slider"
             />
-            <span className="style-value">{size.toFixed(1)}x</span>
+            <NumericInput
+              value={size} min={0.5} max={2} step={0.1} unit="x" label="Marker size"
+              onChange={(val) => { setSize(val); applyStyle({ size: val }); }}
+            />
           </div>
 
           {/* Undo / Redo */}

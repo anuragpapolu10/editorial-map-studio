@@ -1034,7 +1034,7 @@ export function DataTools({ map, onHeatmapLegend }: DataToolsProps) {
               <p style={{ fontSize: 12, margin: '0 0 8px', color: '#457b9d', fontWeight: 600 }}>
                 Detected <strong>{boundaryDetection.column}</strong> — use {boundaryDetection.type.name}?
               </p>
-              <p style={{ fontSize: 11, color: '#888', margin: '0 0 8px' }}>{boundaryDetection.type.description}</p>
+              <p style={{ fontSize: 11, color: '#6b6b6b', margin: '0 0 8px' }}>{boundaryDetection.type.description}</p>
               <button
                 className="data-btn data-btn-primary"
                 style={{ width: '100%', marginBottom: 6 }}
@@ -1064,7 +1064,7 @@ export function DataTools({ map, onHeatmapLegend }: DataToolsProps) {
                 if (items.length === 0) return null;
                 return (
                   <div key={group.key} style={{ marginTop: 8 }}>
-                    <p style={{ fontSize: 10, fontWeight: 600, color: '#999', margin: '0 0 4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{group.label}</p>
+                    <p style={{ fontSize: 10, fontWeight: 600, color: '#6b6b6b', margin: '0 0 4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{group.label}</p>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {items.map(bt => (
                         <button
@@ -1481,7 +1481,7 @@ export function DataTools({ map, onHeatmapLegend }: DataToolsProps) {
                           >
                             <span style={{ fontSize: 20, marginBottom: 4 }}>+</span>
                             <span style={{ fontSize: 12 }}>Drop .geojson, .gpx, .kml, or .zip (shapefile)</span>
-                            <span style={{ fontSize: 11, color: '#999' }}>or click to browse</span>
+                            <span style={{ fontSize: 11, color: '#6b6b6b' }}>or click to browse</span>
                           </div>
                         );
                       }
@@ -1492,7 +1492,7 @@ export function DataTools({ map, onHeatmapLegend }: DataToolsProps) {
                             <span style={{ fontSize: 12, fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {choroLayer.data.name}
                             </span>
-                            <span style={{ fontSize: 11, color: '#999' }}>
+                            <span style={{ fontSize: 11, color: '#6b6b6b' }}>
                               {choroLayer.data.geojson.features.length} {getGeometryType(choroLayer.data.geojson)}
                             </span>
                             <button
@@ -1932,7 +1932,7 @@ export function DataTools({ map, onHeatmapLegend }: DataToolsProps) {
         >
           <span style={{ fontSize: 20, marginBottom: 4 }}>+</span>
           <span style={{ fontSize: 12 }}>{geoLayers.length === 0 ? 'Drop .geojson, .gpx, .kml, or .zip (shapefile)' : 'Add another file'}</span>
-          <span style={{ fontSize: 11, color: '#999' }}>or click to browse</span>
+          <span style={{ fontSize: 11, color: '#6b6b6b' }}>or click to browse</span>
         </div>
 
         {geoUploadError && (
