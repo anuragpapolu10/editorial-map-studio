@@ -1,5 +1,6 @@
 /** Arrow data model, Catmull-Rom spline math, and undo/redo store */
 
+import { editHistory } from './history';
 import type { StrokeStyle } from './shapes';
 
 export interface ArrowAnnotation {
@@ -270,15 +271,13 @@ export function arrowToFeatures(
 
 type Action =
   | { type: 'add'; arrow: ArrowAnnotation }
-  | { type: 'remove'; arrow: ArrowAnnotation }
+  | { type: 'remove'; arrow: ArrowAnnotation; index: number }
   | { type: 'update'; id: string; before: Partial<ArrowAnnotation>; after: Partial<ArrowAnnotation> };
 
 export type ArrowListener = (arrows: ArrowAnnotation[]) => void;
 
 export class ArrowStore {
   private arrows: ArrowAnnotation[] = [];
-  private undoStack: Action[] = [];
-  private redoStack: Action[] = [];
   private listeners: Set<ArrowListener> = new Set();
 
   subscribe(listener: ArrowListener) {
@@ -295,8 +294,7 @@ export class ArrowStore {
 
   add(arrow: ArrowAnnotation) {
     this.arrows.push(arrow);
-    this.undoStack.push({ type: 'add', arrow });
-    this.redoStack = [];
+    this.record({ type: 'add', arrow });
     this.notify();
   }
 
@@ -305,42 +303,31 @@ export class ArrowStore {
     if (idx === -1) return;
     const arrow = this.arrows[idx];
     this.arrows.splice(idx, 1);
-    this.undoStack.push({ type: 'remove', arrow });
-    this.redoStack = [];
+    this.record({ type: 'remove', arrow, index: idx });
     this.notify();
   }
 
   update(id: string, changes: Partial<ArrowAnnotation>) {
     const arrow = this.arrows.find((a) => a.id === id);
     if (!arrow) return;
+    const keys = Object.keys(changes) as (keyof ArrowAnnotation)[];
+    if (keys.every((k) => arrow[k] === changes[k])) return; // nothing to undo
     const before: Partial<ArrowAnnotation> = {};
-    for (const key of Object.keys(changes) as (keyof ArrowAnnotation)[]) {
+    for (const key of keys) {
       (before as any)[key] = (arrow as any)[key];
       (arrow as any)[key] = (changes as any)[key];
     }
-    this.undoStack.push({ type: 'update', id, before, after: changes });
-    this.redoStack = [];
+    this.record({ type: 'update', id, before, after: changes });
     this.notify();
   }
 
-  undo() {
-    const action = this.undoStack.pop();
-    if (!action) return;
-    this.applyReverse(action);
-    this.redoStack.push(action);
-    this.notify();
+  private record(action: Action) {
+    editHistory.record({
+      undo: () => { this.applyReverse(action); this.notify(); },
+      redo: () => { this.applyForward(action); this.notify(); },
+      key: action.type === 'update' ? `${action.id}:${Object.keys(action.after).join()}` : undefined,
+    });
   }
-
-  redo() {
-    const action = this.redoStack.pop();
-    if (!action) return;
-    this.applyForward(action);
-    this.undoStack.push(action);
-    this.notify();
-  }
-
-  get canUndo() { return this.undoStack.length > 0; }
-  get canRedo() { return this.redoStack.length > 0; }
 
   private applyForward(action: Action) {
     switch (action.type) {
@@ -372,7 +359,8 @@ export class ArrowStore {
         break;
       }
       case 'remove':
-        this.arrows.push(action.arrow);
+        // Back to its old place, so stacking order is kept
+        this.arrows.splice(action.index, 0, action.arrow);
         break;
       case 'update': {
         const arrow = this.arrows.find((a) => a.id === action.id);

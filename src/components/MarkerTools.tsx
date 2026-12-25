@@ -8,6 +8,7 @@ import { isSpaceHeld, subscribeSpace } from '../spacebar';
 import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../crossSelect';
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { isTypingTarget } from '../keyboard';
+import { editHistory } from '../history';
 import { NumericInput } from './NumericInput';
 
 interface MarkerToolsProps {
@@ -311,11 +312,7 @@ export function MarkerTools({ map, store, activeTool, setActiveTool }: MarkerToo
 
       const mod = e.metaKey || e.ctrlKey;
 
-      if (mod && e.key === 'z' && !e.shiftKey) {
-        e.preventDefault(); store.undo();
-      } else if (mod && ((e.key === 'z' && e.shiftKey) || e.key === 'y')) {
-        e.preventDefault(); store.redo();
-      } else if (mod && e.key === 'c' && selectedId) {
+      if (mod && e.key === 'c' && selectedId) {
         e.preventDefault();
         const marker = store.getAll().find((m) => m.id === selectedId);
         if (marker) clipboardRef.current = { ...marker };
@@ -345,6 +342,12 @@ export function MarkerTools({ map, store, activeTool, setActiveTool }: MarkerToo
     setColor(mkr.color);
     setSize(mkr.size);
   };
+
+  // Undo and redo can change the selected item, so reload its settings into the panel
+  useEffect(() => editHistory.subscribe(() => {
+    const item = store.getAll().find((i) => i.id === selectedId);
+    if (item) loadStyleFromMarker(item);
+  }));
 
   const applyStyle = (changes: Partial<MarkerAnnotation>) => {
     if (selectedId) store.update(selectedId, changes);
@@ -477,16 +480,6 @@ export function MarkerTools({ map, store, activeTool, setActiveTool }: MarkerToo
               value={size} min={0.5} max={2} step={0.1} unit="x" label="Marker size"
               onChange={(val) => { setSize(val); applyStyle({ size: val }); }}
             />
-          </div>
-
-          {/* Undo / Redo */}
-          <div className="undo-redo-row">
-            <button className="action-btn" onClick={() => store.undo()} disabled={!store.canUndo} title="Undo (Ctrl+Z)">
-              ↩ Undo
-            </button>
-            <button className="action-btn" onClick={() => store.redo()} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">
-              Redo ↪
-            </button>
           </div>
         </div>
       )}

@@ -17,6 +17,7 @@ import { NumericInput } from './NumericInput';
 import { snapTo45, snapSquare, snapCircle } from '../snap';
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { isTypingTarget } from '../keyboard';
+import { editHistory } from '../history';
 
 interface ShapeToolsProps {
   map: maplibregl.Map | null;
@@ -1250,10 +1251,6 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
         store.add(newShape);
         setSelectedId(newShape.id);
         loadStyleFromShape(newShape);
-      } else if (mod && e.key === 'z' && !e.shiftKey) {
-        e.preventDefault(); store.undo();
-      } else if (mod && ((e.key === 'z' && e.shiftKey) || e.key === 'y')) {
-        e.preventDefault(); store.redo();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && lineVerticesRef.current.length > 0) {
         // Remove last point during polygon/line drawing
         e.preventDefault();
@@ -1294,6 +1291,12 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
     setShowDirectionArrows(shape.showDirectionArrows || false);
     setReverseDirection(shape.reverseDirection || false);
   };
+
+  // Undo and redo can change the selected item, so reload its settings into the panel
+  useEffect(() => editHistory.subscribe(() => {
+    const item = store.getAll().find((i) => i.id === selectedId);
+    if (item) loadStyleFromShape(item);
+  }));
 
   const applyStyle = (changes: Partial<ShapeAnnotation>) => {
     if (selectedId) store.update(selectedId, changes);
@@ -1370,7 +1373,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
         <button
           className="action-btn"
           style={{ fontSize: 11, marginTop: 6, width: '100%', background: '#e67e22', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 10px', cursor: 'pointer' }}
-          onClick={() => shapes.filter(s => s.locked).forEach(s => store.update(s.id, { locked: false }))}
+          onClick={() => editHistory.batch(() => shapes.filter(s => s.locked).forEach(s => store.update(s.id, { locked: false })))}
         >
           Unlock all shapes ({shapes.filter(s => s.locked).length})
         </button>
@@ -1661,16 +1664,6 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
               )}
             </div>
           )}
-
-          {/* Undo / Redo */}
-          <div className="undo-redo-row">
-            <button className="action-btn" onClick={() => store.undo()} disabled={!store.canUndo} title="Undo (Ctrl+Z)">
-              ↩ Undo
-            </button>
-            <button className="action-btn" onClick={() => store.redo()} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">
-              Redo ↪
-            </button>
-          </div>
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import maplibregl from 'maplibre-gl';
 import { LayerToggles } from './LayerToggles';
 import { SearchBar } from './SearchBar';
@@ -18,6 +18,7 @@ import { ArrowStore } from '../arrows';
 import { hitTestAllTools, hitTestAllToolsInBox, setPending } from '../crossSelect';
 import { isSpaceHeld, subscribeSpace } from '../spacebar';
 import { isTypingTarget } from '../keyboard';
+import { editHistory } from '../history';
 import type { StrokeStyle } from '../shapes';
 import type { OverlaySettings, AspectRatio } from '../App';
 import type { LegendEntry } from '../legend';
@@ -57,11 +58,43 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
   const [activeTool, setActiveTool] = useState<ActiveTool>('select');
   const [tab, setTab] = useState<SidebarTab>('drawing');
   const [selection, setSelection] = useState<SelectionItem[]>([]);
-  const [, bump] = useState(0);
-  const forceUpdate = () => bump(n => n + 1);
   const selectionRef = useRef<SelectionItem[]>([]);
   const exportRef = useRef<HTMLDivElement>(null);
   selectionRef.current = selection;
+
+  const removeSelected = useCallback(() => {
+    editHistory.batch(() => {
+      for (const item of selectionRef.current) {
+        if (item.tool === 'text') annotationStore.remove(item.id);
+        else if (item.tool === 'marker') markerStore.remove(item.id);
+        else if (item.tool === 'arrow') arrowStore.remove(item.id);
+        else shapeStore.remove(item.id);
+      }
+    });
+    setSelection([]);
+  }, [annotationStore, shapeStore, markerStore, arrowStore]);
+
+  // Refresh after every edit, and drop anything from the selection that no longer exists
+  useEffect(() => editHistory.subscribe(() => {
+    const ids = new Set([annotationStore, shapeStore, markerStore, arrowStore].flatMap(
+      (store) => store.getAll().map((item) => item.id),
+    ));
+    setSelection((prev) => prev.filter((item) => ids.has(item.id)));
+  }), [annotationStore, shapeStore, markerStore, arrowStore]);
+
+  // Undo / redo, whichever tool is active
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || isTypingTarget(e)) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) editHistory.redo();
+      else editHistory.undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Clear multi-selection when switching away from select tool
   useEffect(() => { if (activeTool !== 'select') setSelection([]); }, [activeTool]);
@@ -76,17 +109,11 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       const sel = selectionRef.current;
       if (sel.length === 0) return;
       e.preventDefault();
-      for (const item of sel) {
-        if (item.tool === 'text') annotationStore.remove(item.id);
-        else if (item.tool === 'marker') markerStore.remove(item.id);
-        else if (item.tool === 'arrow') arrowStore.remove(item.id);
-        else shapeStore.remove(item.id);
-      }
-      setSelection([]);
+      removeSelected();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeTool, annotationStore, shapeStore, markerStore, arrowStore]);
+  }, [activeTool, removeSelected]);
 
   // V key shortcut to switch to select tool
   useEffect(() => {
@@ -411,6 +438,14 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
               activeTool={activeTool}
               setActiveTool={setActiveTool}
             />
+            <div className="undo-redo-row">
+              <button className="action-btn" onClick={() => editHistory.undo()} disabled={!editHistory.canUndo} title="Undo (Ctrl+Z)">
+                ↩ Undo
+              </button>
+              <button className="action-btn" onClick={() => editHistory.redo()} disabled={!editHistory.canRedo} title="Redo (Ctrl+Shift+Z)">
+                Redo ↪
+              </button>
+            </div>
           </div>
 
           {/* Bulk properties panel for select tool */}
@@ -493,45 +528,40 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
               return common;
             };
 
-            const applyColor = (color: string) => {
+            const applyColor = (color: string) => editHistory.batch(() => {
               for (const item of selection) {
                 if (item.tool === 'text') annotationStore.update(item.id, { color });
                 else if (item.tool === 'marker') markerStore.update(item.id, { color });
                 else if (item.tool === 'arrow') arrowStore.update(item.id, { stroke: color });
                 else shapeStore.update(item.id, { stroke: color });
               }
-              forceUpdate();
-            };
+            });
 
-            const applyStrokeWidth = (strokeWidth: number) => {
+            const applyStrokeWidth = (strokeWidth: number) => editHistory.batch(() => {
               for (const item of selection) {
                 if (item.tool === 'arrow') arrowStore.update(item.id, { strokeWidth });
                 else if (item.tool !== 'text' && item.tool !== 'marker') shapeStore.update(item.id, { strokeWidth });
               }
-              forceUpdate();
-            };
+            });
 
-            const applyStrokeStyle = (strokeStyle: StrokeStyle) => {
+            const applyStrokeStyle = (strokeStyle: StrokeStyle) => editHistory.batch(() => {
               for (const item of selection) {
                 if (item.tool === 'arrow') arrowStore.update(item.id, { strokeStyle });
                 else if (item.tool !== 'text' && item.tool !== 'marker') shapeStore.update(item.id, { strokeStyle });
               }
-              forceUpdate();
-            };
+            });
 
-            const applyFill = (fill: string) => {
+            const applyFill = (fill: string) => editHistory.batch(() => {
               for (const item of selection) {
                 if (isFillable(item)) shapeStore.update(item.id, { fill });
               }
-              forceUpdate();
-            };
+            });
 
-            const applyFillOpacity = (fillOpacity: number) => {
+            const applyFillOpacity = (fillOpacity: number) => editHistory.batch(() => {
               for (const item of selection) {
                 if (isFillable(item)) shapeStore.update(item.id, { fillOpacity });
               }
-              forceUpdate();
-            };
+            });
 
             const commonColor = getCommonColor();
             const commonStrokeWidth = getCommonStrokeWidth();
@@ -558,15 +588,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
                   <div className="selection-actions">
                     <button
                       className="icon-btn icon-btn-danger"
-                      onClick={() => {
-                        for (const item of selection) {
-                          if (item.tool === 'text') annotationStore.remove(item.id);
-                          else if (item.tool === 'marker') markerStore.remove(item.id);
-                          else if (item.tool === 'arrow') arrowStore.remove(item.id);
-                          else shapeStore.remove(item.id);
-                        }
-                        setSelection([]);
-                      }}
+                      onClick={removeSelected}
                       title="Delete selected (Del)"
                     >
                       <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">

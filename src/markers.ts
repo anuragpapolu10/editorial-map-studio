@@ -1,5 +1,7 @@
 /** Marker data model and undo/redo store */
 
+import { editHistory } from './history';
+
 export type MarkerShape = 'circle' | 'square' | 'triangle' | 'pin';
 
 export interface MarkerAnnotation {
@@ -14,15 +16,13 @@ export interface MarkerAnnotation {
 
 type Action =
   | { type: 'add'; marker: MarkerAnnotation }
-  | { type: 'remove'; marker: MarkerAnnotation }
+  | { type: 'remove'; marker: MarkerAnnotation; index: number }
   | { type: 'update'; id: string; before: Partial<MarkerAnnotation>; after: Partial<MarkerAnnotation> };
 
 export type MarkerListener = (markers: MarkerAnnotation[]) => void;
 
 export class MarkerStore {
   private markers: MarkerAnnotation[] = [];
-  private undoStack: Action[] = [];
-  private redoStack: Action[] = [];
   private listeners: Set<MarkerListener> = new Set();
 
   subscribe(listener: MarkerListener) {
@@ -39,8 +39,7 @@ export class MarkerStore {
 
   add(marker: MarkerAnnotation) {
     this.markers.push(marker);
-    this.undoStack.push({ type: 'add', marker });
-    this.redoStack = [];
+    this.record({ type: 'add', marker });
     this.notify();
   }
 
@@ -49,42 +48,31 @@ export class MarkerStore {
     if (idx === -1) return;
     const marker = this.markers[idx];
     this.markers.splice(idx, 1);
-    this.undoStack.push({ type: 'remove', marker });
-    this.redoStack = [];
+    this.record({ type: 'remove', marker, index: idx });
     this.notify();
   }
 
   update(id: string, changes: Partial<MarkerAnnotation>) {
     const marker = this.markers.find((m) => m.id === id);
     if (!marker) return;
+    const keys = Object.keys(changes) as (keyof MarkerAnnotation)[];
+    if (keys.every((k) => marker[k] === changes[k])) return; // nothing to undo
     const before: Partial<MarkerAnnotation> = {};
-    for (const key of Object.keys(changes) as (keyof MarkerAnnotation)[]) {
+    for (const key of keys) {
       (before as any)[key] = (marker as any)[key];
       (marker as any)[key] = (changes as any)[key];
     }
-    this.undoStack.push({ type: 'update', id, before, after: changes });
-    this.redoStack = [];
+    this.record({ type: 'update', id, before, after: changes });
     this.notify();
   }
 
-  undo() {
-    const action = this.undoStack.pop();
-    if (!action) return;
-    this.applyReverse(action);
-    this.redoStack.push(action);
-    this.notify();
+  private record(action: Action) {
+    editHistory.record({
+      undo: () => { this.applyReverse(action); this.notify(); },
+      redo: () => { this.applyForward(action); this.notify(); },
+      key: action.type === 'update' ? `${action.id}:${Object.keys(action.after).join()}` : undefined,
+    });
   }
-
-  redo() {
-    const action = this.redoStack.pop();
-    if (!action) return;
-    this.applyForward(action);
-    this.undoStack.push(action);
-    this.notify();
-  }
-
-  get canUndo() { return this.undoStack.length > 0; }
-  get canRedo() { return this.redoStack.length > 0; }
 
   private applyForward(action: Action) {
     switch (action.type) {
@@ -116,7 +104,8 @@ export class MarkerStore {
         break;
       }
       case 'remove':
-        this.markers.push(action.marker);
+        // Back to its old place, so stacking order is kept
+        this.markers.splice(action.index, 0, action.marker);
         break;
       case 'update': {
         const marker = this.markers.find((m) => m.id === action.id);

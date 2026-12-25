@@ -9,6 +9,7 @@ import { hitTestAllTools, setPending, consumePending, getCrossCursor } from '../
 import type { ActiveTool } from './Sidebar';
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { isTypingTarget } from '../keyboard';
+import { editHistory } from '../history';
 import { NumericInput } from './NumericInput';
 
 interface DrawingToolsProps {
@@ -380,7 +381,7 @@ export function DrawingTools({ map, store, activeTool, setActiveTool }: DrawingT
     };
   }, [map, active]);
 
-  // Keyboard shortcuts: undo/redo + delete
+  // Keyboard shortcuts: copy/paste + delete
   useEffect(() => {
     if (!active) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -388,13 +389,7 @@ export function DrawingTools({ map, store, activeTool, setActiveTool }: DrawingT
 
       const mod = e.metaKey || e.ctrlKey;
 
-      if (mod && e.key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        store.undo();
-      } else if (mod && ((e.key === 'z' && e.shiftKey) || e.key === 'y')) {
-        e.preventDefault();
-        store.redo();
-      } else if (mod && e.key === 'c' && selectedId && !editingId) {
+      if (mod && e.key === 'c' && selectedId && !editingId) {
         e.preventDefault();
         const ann = store.getAll().find((a) => a.id === selectedId);
         if (ann) clipboardRef.current = { ...ann };
@@ -422,6 +417,12 @@ export function DrawingTools({ map, store, activeTool, setActiveTool }: DrawingT
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [active, store, selectedId, editingId]);
+
+  // Undo and redo can change the selected item, so reload its settings into the panel
+  useEffect(() => editHistory.subscribe(() => {
+    const item = store.getAll().find((i) => i.id === selectedId);
+    if (item) loadStyleFromAnnotation(item);
+  }));
 
   // Apply style change to selected annotation
   const applyStyle = (changes: Partial<TextAnnotation>) => {
@@ -667,16 +668,6 @@ export function DrawingTools({ map, store, activeTool, setActiveTool }: DrawingT
               </span>
               <span className="toggle-label">Background box</span>
             </label>
-          </div>
-
-          {/* Undo/redo */}
-          <div className="undo-redo-row">
-            <button className="action-btn" onClick={() => store.undo()} disabled={!store.canUndo} title="Undo (Ctrl+Z)">
-              ↩ Undo
-            </button>
-            <button className="action-btn" onClick={() => store.redo()} disabled={!store.canRedo} title="Redo (Ctrl+Shift+Z)">
-              Redo ↪
-            </button>
           </div>
         </div>
       )}

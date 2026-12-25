@@ -1,5 +1,7 @@
 /** Shape data model and undo/redo store */
 
+import { editHistory } from './history';
+
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
 export type FillPattern = 'solid' | 'hatch' | 'crosshatch';
 
@@ -22,15 +24,13 @@ export interface ShapeAnnotation {
 
 type Action =
   | { type: 'add'; shape: ShapeAnnotation }
-  | { type: 'remove'; shape: ShapeAnnotation }
+  | { type: 'remove'; shape: ShapeAnnotation; index: number }
   | { type: 'update'; id: string; before: Partial<ShapeAnnotation>; after: Partial<ShapeAnnotation> };
 
 export type ShapeListener = (shapes: ShapeAnnotation[]) => void;
 
 export class ShapeStore {
   private shapes: ShapeAnnotation[] = [];
-  private undoStack: Action[] = [];
-  private redoStack: Action[] = [];
   private listeners: Set<ShapeListener> = new Set();
 
   subscribe(listener: ShapeListener) {
@@ -47,8 +47,7 @@ export class ShapeStore {
 
   add(shape: ShapeAnnotation) {
     this.shapes.push(shape);
-    this.undoStack.push({ type: 'add', shape });
-    this.redoStack = [];
+    this.record({ type: 'add', shape });
     this.notify();
   }
 
@@ -57,42 +56,31 @@ export class ShapeStore {
     if (idx === -1) return;
     const shape = this.shapes[idx];
     this.shapes.splice(idx, 1);
-    this.undoStack.push({ type: 'remove', shape });
-    this.redoStack = [];
+    this.record({ type: 'remove', shape, index: idx });
     this.notify();
   }
 
   update(id: string, changes: Partial<ShapeAnnotation>) {
     const shape = this.shapes.find((s) => s.id === id);
     if (!shape) return;
+    const keys = Object.keys(changes) as (keyof ShapeAnnotation)[];
+    if (keys.every((k) => shape[k] === changes[k])) return; // nothing to undo
     const before: Partial<ShapeAnnotation> = {};
-    for (const key of Object.keys(changes) as (keyof ShapeAnnotation)[]) {
+    for (const key of keys) {
       (before as any)[key] = (shape as any)[key];
       (shape as any)[key] = (changes as any)[key];
     }
-    this.undoStack.push({ type: 'update', id, before, after: changes });
-    this.redoStack = [];
+    this.record({ type: 'update', id, before, after: changes });
     this.notify();
   }
 
-  undo() {
-    const action = this.undoStack.pop();
-    if (!action) return;
-    this.applyReverse(action);
-    this.redoStack.push(action);
-    this.notify();
+  private record(action: Action) {
+    editHistory.record({
+      undo: () => { this.applyReverse(action); this.notify(); },
+      redo: () => { this.applyForward(action); this.notify(); },
+      key: action.type === 'update' ? `${action.id}:${Object.keys(action.after).join()}` : undefined,
+    });
   }
-
-  redo() {
-    const action = this.redoStack.pop();
-    if (!action) return;
-    this.applyForward(action);
-    this.undoStack.push(action);
-    this.notify();
-  }
-
-  get canUndo() { return this.undoStack.length > 0; }
-  get canRedo() { return this.redoStack.length > 0; }
 
   private applyForward(action: Action) {
     switch (action.type) {
@@ -124,7 +112,8 @@ export class ShapeStore {
         break;
       }
       case 'remove':
-        this.shapes.push(action.shape);
+        // Back to its old place, so stacking order is kept
+        this.shapes.splice(action.index, 0, action.shape);
         break;
       case 'update': {
         const shape = this.shapes.find((s) => s.id === action.id);

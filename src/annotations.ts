@@ -1,5 +1,7 @@
 /** Annotation data model and undo/redo history manager */
 
+import { editHistory } from './history';
+
 export interface TextAnnotation {
   id: string;
   lng: number;
@@ -18,15 +20,13 @@ export interface TextAnnotation {
 
 type Action =
   | { type: 'add'; annotation: TextAnnotation }
-  | { type: 'remove'; annotation: TextAnnotation }
+  | { type: 'remove'; annotation: TextAnnotation; index: number }
   | { type: 'update'; id: string; before: Partial<TextAnnotation>; after: Partial<TextAnnotation> };
 
 export type AnnotationListener = (annotations: TextAnnotation[]) => void;
 
 export class AnnotationStore {
   private annotations: TextAnnotation[] = [];
-  private undoStack: Action[] = [];
-  private redoStack: Action[] = [];
   private listeners: Set<AnnotationListener> = new Set();
 
   subscribe(listener: AnnotationListener) {
@@ -47,8 +47,7 @@ export class AnnotationStore {
 
   add(annotation: TextAnnotation) {
     this.annotations.push(annotation);
-    this.undoStack.push({ type: 'add', annotation });
-    this.redoStack = [];
+    this.record({ type: 'add', annotation });
     this.notify();
   }
 
@@ -57,44 +56,31 @@ export class AnnotationStore {
     if (idx === -1) return;
     const annotation = this.annotations[idx];
     this.annotations.splice(idx, 1);
-    this.undoStack.push({ type: 'remove', annotation });
-    this.redoStack = [];
+    this.record({ type: 'remove', annotation, index: idx });
     this.notify();
   }
 
   update(id: string, changes: Partial<TextAnnotation>) {
     const ann = this.annotations.find((a) => a.id === id);
     if (!ann) return;
+    const keys = Object.keys(changes) as (keyof TextAnnotation)[];
+    if (keys.every((k) => ann[k] === changes[k])) return; // nothing to undo
     const before: Partial<TextAnnotation> = {};
-    for (const key of Object.keys(changes) as (keyof TextAnnotation)[]) {
+    for (const key of keys) {
       (before as any)[key] = ann[key];
       (ann as any)[key] = changes[key];
     }
-    this.undoStack.push({ type: 'update', id, before, after: changes });
-    this.redoStack = [];
+    this.record({ type: 'update', id, before, after: changes });
     this.notify();
   }
 
-  /* ---------- undo / redo ---------- */
-
-  undo() {
-    const action = this.undoStack.pop();
-    if (!action) return;
-    this.applyReverse(action);
-    this.redoStack.push(action);
-    this.notify();
+  private record(action: Action) {
+    editHistory.record({
+      undo: () => { this.applyReverse(action); this.notify(); },
+      redo: () => { this.applyForward(action); this.notify(); },
+      key: action.type === 'update' ? `${action.id}:${Object.keys(action.after).join()}` : undefined,
+    });
   }
-
-  redo() {
-    const action = this.redoStack.pop();
-    if (!action) return;
-    this.applyForward(action);
-    this.undoStack.push(action);
-    this.notify();
-  }
-
-  get canUndo() { return this.undoStack.length > 0; }
-  get canRedo() { return this.redoStack.length > 0; }
 
   private applyForward(action: Action) {
     switch (action.type) {
@@ -126,7 +112,8 @@ export class AnnotationStore {
         break;
       }
       case 'remove':
-        this.annotations.push(action.annotation);
+        // Back to its old place, so stacking order is kept
+        this.annotations.splice(action.index, 0, action.annotation);
         break;
       case 'update': {
         const ann = this.annotations.find((a) => a.id === action.id);

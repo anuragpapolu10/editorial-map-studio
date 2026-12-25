@@ -5,6 +5,7 @@ import type { ShapeStore, ShapeAnnotation } from '../shapes';
 import type { MarkerStore } from '../markers';
 import type { ActiveTool } from './Sidebar';
 import { setPending } from '../crossSelect';
+import { editHistory } from '../history';
 
 interface SearchBarProps {
   map: MLMap | null;
@@ -171,21 +172,24 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     }
     let lastId = '';
-    for (const ring of rings) {
-      const shape: ShapeAnnotation = {
-        id: crypto.randomUUID(),
-        type: 'polygon',
-        vertices: ring,
-        rotation: 0,
-        stroke: '#c0392b',
-        strokeWidth: 2,
-        strokeStyle: 'solid',
-        fill: '#c0392b',
-        fillOpacity: 0.1,
-      };
-      shapeStore.add(shape);
-      lastId = shape.id;
-    }
+    // One undo step, however many pieces it has
+    editHistory.batch(() => {
+      for (const ring of rings) {
+        const shape: ShapeAnnotation = {
+          id: crypto.randomUUID(),
+          type: 'polygon',
+          vertices: ring,
+          rotation: 0,
+          stroke: '#c0392b',
+          strokeWidth: 2,
+          strokeStyle: 'solid',
+          fill: '#c0392b',
+          fillOpacity: 0.1,
+        };
+        shapeStore.add(shape);
+        lastId = shape.id;
+      }
+    });
     clearPin();
     if (lastId) {
       setPending('line', lastId);
@@ -203,21 +207,24 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     }
     let lastId = '';
-    for (const coords of lines) {
-      const shape: ShapeAnnotation = {
-        id: crypto.randomUUID(),
-        type: 'line',
-        vertices: coords,
-        rotation: 0,
-        stroke: '#2980b9',
-        strokeWidth: 2.5,
-        strokeStyle: 'solid',
-        fill: 'transparent',
-        fillOpacity: 0,
-      };
-      shapeStore.add(shape);
-      lastId = shape.id;
-    }
+    // One undo step, however many pieces it has
+    editHistory.batch(() => {
+      for (const coords of lines) {
+        const shape: ShapeAnnotation = {
+          id: crypto.randomUUID(),
+          type: 'line',
+          vertices: coords,
+          rotation: 0,
+          stroke: '#2980b9',
+          strokeWidth: 2.5,
+          strokeStyle: 'solid',
+          fill: 'transparent',
+          fillOpacity: 0,
+        };
+        shapeStore.add(shape);
+        lastId = shape.id;
+      }
+    });
     clearPin();
     if (lastId) {
       setPending('line', lastId);
