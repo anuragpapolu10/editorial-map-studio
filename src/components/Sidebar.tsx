@@ -74,6 +74,21 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
     setSelection([]);
   }, [annotationStore, shapeStore, markerStore, arrowStore]);
 
+  /** Adds the other pieces of any river or boundary that is in the list */
+  const withWholeGroups = useCallback((items: SelectionItem[]): SelectionItem[] => {
+    const shapes = shapeStore.getAll();
+    const ids = new Set(items.map((item) => item.id));
+    const groups = new Set(shapes.filter((s) => s.groupId && ids.has(s.id)).map((s) => s.groupId));
+    if (groups.size === 0) return items;
+    const rest = shapes.filter((s) => groups.has(s.groupId) && !ids.has(s.id));
+    return [...items, ...rest.map((s) => ({ tool: 'rectangle' as const, id: s.id }))];
+  }, [shapeStore]);
+
+  const selectWhole = useCallback((shapeId: string) => {
+    setActiveTool('select');
+    setSelection(withWholeGroups([{ tool: 'rectangle', id: shapeId }]));
+  }, [withWholeGroups]);
+
   // Refresh after every edit, and drop anything from the selection that no longer exists
   useEffect(() => editHistory.subscribe(() => {
     const ids = new Set([annotationStore, shapeStore, markerStore, arrowStore].flatMap(
@@ -153,6 +168,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       if (e.button !== 0) return;
       if (isSpaceHeld()) return;
       map.dragPan.disable();
+      map.boxZoom.disable(); // the map's own shift+drag zoom would swallow shift+click
       const r = canvasRect();
       dragStart = { x: e.clientX - r.left, y: e.clientY - r.top };
       isDragging = false;
@@ -199,7 +215,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
           [Math.min(dragStart.x, px), Math.min(dragStart.y, py)],
           [Math.max(dragStart.x, px), Math.max(dragStart.y, py)],
         ];
-        const hits = hitTestAllToolsInBox(map, bbox);
+        const hits = withWholeGroups(hitTestAllToolsInBox(map, bbox));
         const shift = e.shiftKey;
         if (shift) {
           setSelection(prev => {
@@ -229,14 +245,15 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       const shift = (e.originalEvent as MouseEvent).shiftKey;
       const hit = hitTestAllTools(map, e.point);
       if (hit) {
+        const whole = withWholeGroups([hit]);
         if (shift) {
           setSelection(prev => {
-            const idx = prev.findIndex(s => s.id === hit.id);
-            if (idx >= 0) return prev.filter((_, i) => i !== idx);
-            return [...prev, hit];
+            const ids = new Set(whole.map(s => s.id));
+            const others = prev.filter(s => !ids.has(s.id));
+            return prev.some(s => s.id === hit.id) ? others : [...others, ...whole];
           });
         } else {
-          setSelection([hit]);
+          setSelection(whole);
         }
       } else if (!shift) {
         setSelection([]);
@@ -247,24 +264,25 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       canvas.style.cursor = held ? 'grab' : 'crosshair';
     });
 
-    canvas.addEventListener('mousedown', onDomMouseDown);
+    canvas.addEventListener('mousedown', onDomMouseDown, true); // before the map's own handler
     window.addEventListener('mousemove', onDomMouseMove);
     window.addEventListener('mouseup', onDomMouseUp);
     map.on('mousemove', onMove);
     map.on('click', onClick);
     return () => {
       unsubSpace();
-      canvas.removeEventListener('mousedown', onDomMouseDown);
+      canvas.removeEventListener('mousedown', onDomMouseDown, true);
       window.removeEventListener('mousemove', onDomMouseMove);
       window.removeEventListener('mouseup', onDomMouseUp);
       map.off('mousemove', onMove);
       map.off('click', onClick);
       map.dragPan.enable();
+      map.boxZoom.enable();
       canvas.style.cursor = '';
       if (tip) tip.style.display = 'none';
       if (marqueeDiv) { marqueeDiv.remove(); marqueeDiv = null; }
     };
-  }, [map, activeTool]);
+  }, [map, activeTool, withWholeGroups]);
 
   // Keep the hint on the map in step with the selection
   useEffect(() => {
@@ -286,8 +304,12 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
       container.querySelectorAll(`.${highlightClass}`).forEach(el => el.remove());
       if (activeTool !== 'select') return;
 
+      type Bounds = { minLng: number; minLat: number; maxLng: number; maxLat: number };
+      // The pieces of a river or boundary share one box
+      const boxes = new Map<string, Bounds>();
       for (const item of selection) {
-        let bounds: { minLng: number; minLat: number; maxLng: number; maxLat: number } | null = null;
+        let bounds: Bounds | null = null;
+        let key = item.id;
 
         if (item.tool === 'text') {
           const ann = annotationStore.getAll().find(a => a.id === item.id);
@@ -304,12 +326,20 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
         } else {
           const s = shapeStore.getAll().find(s => s.id === item.id);
           if (s && s.vertices.length > 0) {
+            key = s.groupId ?? s.id;
             const lngs = s.vertices.map(v => v[0]), lats = s.vertices.map(v => v[1]);
             bounds = { minLng: Math.min(...lngs), minLat: Math.min(...lats), maxLng: Math.max(...lngs), maxLat: Math.max(...lats) };
           }
         }
         if (!bounds) continue;
+        const prev = boxes.get(key);
+        boxes.set(key, prev ? {
+          minLng: Math.min(prev.minLng, bounds.minLng), minLat: Math.min(prev.minLat, bounds.minLat),
+          maxLng: Math.max(prev.maxLng, bounds.maxLng), maxLat: Math.max(prev.maxLat, bounds.maxLat),
+        } : bounds);
+      }
 
+      for (const bounds of boxes.values()) {
         const pad = 0.0001;
         const tl = map.project([bounds.minLng - pad, bounds.maxLat + pad]);
         const br = map.project([bounds.maxLng + pad, bounds.minLat - pad]);
@@ -375,7 +405,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
 
       <div className="sidebar-section">
         <h2>Navigate</h2>
-        <SearchBar map={map} shapeStore={shapeStore} markerStore={markerStore} setActiveTool={setActiveTool} />
+        <SearchBar map={map} shapeStore={shapeStore} markerStore={markerStore} setActiveTool={setActiveTool} selectWhole={selectWhole} />
       </div>
 
       <div className="sidebar-tab-bar">
@@ -740,6 +770,7 @@ export function Sidebar({ map, annotationStore, shapeStore, markerStore, arrowSt
           arrowStore={arrowStore}
           aspectRatio={aspectRatio}
           setAspectRatio={setAspectRatio}
+          deselectAll={() => { setActiveTool('select'); setSelection([]); }}
         />
       </div>
 

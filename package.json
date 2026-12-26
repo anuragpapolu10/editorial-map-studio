@@ -13,6 +13,7 @@
     "@protomaps/basemaps": "^5.7.2",
     "maplibre-gl": "^5.24.0",
     "pmtiles": "^4.4.1",
+    "polygon-clipping": "^0.15.7",
     "react": "^19.2.6",
     "react-colorful": "^5.7.0",
     "react-dom": "^19.2.6",

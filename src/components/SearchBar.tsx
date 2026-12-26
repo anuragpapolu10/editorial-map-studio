@@ -12,6 +12,8 @@ interface SearchBarProps {
   shapeStore: ShapeStore;
   markerStore: MarkerStore;
   setActiveTool: (tool: ActiveTool) => void;
+  /** Selects everything that belongs to the same river or boundary as this shape */
+  selectWhole: (shapeId: string) => void;
 }
 
 interface PhotonFeature {
@@ -84,7 +86,7 @@ function zoomForType(p: PhotonFeature['properties']): number {
   return 15;
 }
 
-export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: SearchBarProps) {
+export function SearchBar({ map, shapeStore, markerStore, setActiveTool, selectWhole }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PhotonFeature[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -162,6 +164,16 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
     return fetchOsmGeometry(osmType, osmId);
   }, [fetchOsmGeometry]);
 
+  /** One piece opens in its own tool, with all its settings. Several are selected together. */
+  const selectAdded = useCallback((lastId: string, pieces: number) => {
+    if (pieces > 1) {
+      selectWhole(lastId);
+    } else if (pieces === 1) {
+      setPending('line', lastId);
+      setActiveTool('line');
+    }
+  }, [selectWhole, setActiveTool]);
+
   const addBoundaryShape = useCallback((geometry: GeoJSON.Geometry) => {
     const rings: [number, number][][] = [];
     if (geometry.type === 'Polygon') {
@@ -172,11 +184,13 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     }
     let lastId = '';
+    const groupId = crypto.randomUUID();
     // One undo step, however many pieces it has
     editHistory.batch(() => {
       for (const ring of rings) {
         const shape: ShapeAnnotation = {
           id: crypto.randomUUID(),
+          groupId,
           type: 'polygon',
           vertices: ring,
           rotation: 0,
@@ -191,11 +205,8 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     });
     clearPin();
-    if (lastId) {
-      setPending('line', lastId);
-      setActiveTool('line');
-    }
-  }, [shapeStore, clearPin, setActiveTool]);
+    selectAdded(lastId, rings.length);
+  }, [shapeStore, clearPin, selectAdded]);
 
   const addRiverShape = useCallback((geometry: GeoJSON.Geometry) => {
     const lines: [number, number][][] = [];
@@ -207,11 +218,13 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     }
     let lastId = '';
+    const groupId = crypto.randomUUID();
     // One undo step, however many pieces it has
     editHistory.batch(() => {
       for (const coords of lines) {
         const shape: ShapeAnnotation = {
           id: crypto.randomUUID(),
+          groupId,
           type: 'line',
           vertices: coords,
           rotation: 0,
@@ -226,11 +239,8 @@ export function SearchBar({ map, shapeStore, markerStore, setActiveTool }: Searc
       }
     });
     clearPin();
-    if (lastId) {
-      setPending('line', lastId);
-      setActiveTool('line');
-    }
-  }, [shapeStore, clearPin, setActiveTool]);
+    selectAdded(lastId, lines.length);
+  }, [shapeStore, clearPin, selectAdded]);
 
   const dropPin = useCallback((lng: number, lat: number, feature: PhotonFeature) => {
     if (!map) return;

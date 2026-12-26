@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type maplibregl from 'maplibre-gl';
-import { ShapeStore } from '../shapes';
+import { isClosedShape, ShapeStore } from '../shapes';
 import type { ShapeAnnotation, StrokeStyle, FillPattern } from '../shapes';
 import {
   getCentroid, rotateVertices, translateVertices,
@@ -111,15 +111,6 @@ function ensurePatternImages(map: maplibregl.Map, shapes: ShapeAnnotation[]) {
   }
 }
 
-function isClosedShape(s: ShapeAnnotation): boolean {
-  if (s.type === 'line') return false;
-  if (s.type === 'pen' || s.type === 'brush') {
-    const v = s.vertices;
-    return v.length > 2 && v[0][0] === v[v.length - 1][0] && v[0][1] === v[v.length - 1][1];
-  }
-  return true;
-}
-
 function generateHandleFeatures(shape: ShapeAnnotation, vertices?: [number, number][]): GeoJSON.Feature[] {
   const verts = vertices || shape.vertices;
   const features: GeoJSON.Feature[] = [];
@@ -217,21 +208,28 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
     return store.subscribe(setShapes);
   }, [store]);
 
-  // Deselect when tool deactivated; pick up cross-tool selection on activation
+  // Deselect when tool deactivated
   useEffect(() => {
     if (!isShapeTool) {
       setSelectedId(null);
       lineVerticesRef.current = [];
       drawStartRef.current = null;
-    } else {
-      const p = consumePending();
-      if (p && (p.tool === 'rectangle' || p.tool === 'ellipse' || p.tool === 'line' || p.tool === 'pen' || p.tool === 'brush')) {
-        setSelectedId(p.id);
-        const shape = store.getAll().find((s) => s.id === p.id);
-        if (shape) loadStyleFromShape(shape);
-      }
     }
   }, [isShapeTool]);
+
+  // Select the shape handed over by another tool or by search. Runs on shape changes too,
+  // because search can add one while a shape tool is already active.
+  useEffect(() => {
+    if (!isShapeTool) return;
+    const p = consumePending();
+    if (p && (p.tool === 'rectangle' || p.tool === 'ellipse' || p.tool === 'line' || p.tool === 'pen' || p.tool === 'brush')) {
+      lineVerticesRef.current = [];
+      clearPreview();
+      setSelectedId(p.id);
+      const shape = store.getAll().find((s) => s.id === p.id);
+      if (shape) loadStyleFromShape(shape);
+    }
+  }, [isShapeTool, shapes]);
 
   // Tooltip
   useEffect(() => {
@@ -413,6 +411,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
         if (e.originalEvent.altKey && shape) {
           const dup: ShapeAnnotation = {
             ...shape,
+            groupId: undefined,
             id: nextId(),
             vertices: shape.vertices.map(v => [...v] as [number, number]),
           };
@@ -812,6 +811,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
           loadStyleFromShape(shape);
           const dup: ShapeAnnotation = {
             ...shape,
+            groupId: undefined,
             id: nextId(),
             vertices: shape.vertices.map(v => [...v] as [number, number]),
           };
@@ -1245,6 +1245,7 @@ export function ShapeTools({ map, store, activeTool, setActiveTool }: ShapeTools
         const offset = 0.005;
         const newShape: ShapeAnnotation = {
           ...src,
+          groupId: undefined,
           id: `shp_${++pasteCounter}_${Date.now()}`,
           vertices: src.vertices.map(([x, y]) => [x + offset, y - offset] as [number, number]),
         };

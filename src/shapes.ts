@@ -20,6 +20,8 @@ export interface ShapeAnnotation {
   showDirectionArrows?: boolean;
   reverseDirection?: boolean;
   locked?: boolean;
+  /** Shared by the pieces of one river or boundary, so the select tool picks them together */
+  groupId?: string;
 }
 
 type Action =
@@ -129,6 +131,15 @@ export class ShapeStore {
 }
 
 /* ---- Geometry helpers ---- */
+
+export function isClosedShape(s: ShapeAnnotation): boolean {
+  if (s.type === 'line') return false;
+  if (s.type === 'pen' || s.type === 'brush') {
+    const v = s.vertices;
+    return v.length > 2 && v[0][0] === v[v.length - 1][0] && v[0][1] === v[v.length - 1][1];
+  }
+  return true;
+}
 
 export function getCentroid(vertices: [number, number][]): [number, number] {
   // For closed shapes, skip the closing vertex (same as first)

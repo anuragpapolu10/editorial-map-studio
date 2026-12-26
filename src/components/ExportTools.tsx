@@ -2,10 +2,12 @@ import type maplibregl from 'maplibre-gl';
 import { NumericInput } from './NumericInput';
 import type { OverlaySettings, AspectRatio } from '../App';
 import { RATIO_VALUES } from '../App';
+import { buildInsetSvg } from '../insetSvg';
 import { computeScaleBar } from '../scalebar';
 import type { ScaleUnit } from '../scalebar';
 import type { LegendEntry } from '../legend';
 import type { AnnotationStore } from '../annotations';
+import { isClosedShape } from '../shapes';
 import type { ShapeStore } from '../shapes';
 import type { MarkerStore } from '../markers';
 import { ArrowStore, sampleSpline } from '../arrows';
@@ -21,6 +23,8 @@ interface ExportToolsProps {
   arrowStore: ArrowStore;
   aspectRatio: AspectRatio;
   setAspectRatio: React.Dispatch<React.SetStateAction<AspectRatio>>;
+  /** Clears every selection, so handles and highlights stay out of the exported image */
+  deselectAll: () => void;
 }
 
 async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
@@ -546,6 +550,7 @@ function buildSvgExport(
   arrowStore: ArrowStore,
   overlay: OverlaySettings,
   legendEntries: LegendEntry[],
+  insetSvg: string,
 ): string {
   const canvas = map.getCanvas();
   const w = canvas.width;
@@ -610,23 +615,12 @@ function buildSvgExport(
       ? `fill="url(#${patternId})" fill-opacity="${shape.fillOpacity}"`
       : `fill="${shape.fill}" fill-opacity="${shape.fillOpacity}"`;
 
-    if (shape.type === 'rectangle' || shape.type === 'polygon') {
-      const pts = shape.vertices.map((v) => px(v));
-      const pointsStr = pts.map((p) => `${p[0]},${p[1]}`).join(' ');
-      svgParts.push(`    <polygon points="${pointsStr}" ${fillAttr} stroke="${shape.stroke}" stroke-width="${sw}"${dashArray} />`);
-    } else if (shape.type === 'ellipse') {
-      const pts = shape.vertices.map((v) => px(v));
-      const ecx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
-      const ecy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-      const dx = Math.sqrt((pts[1][0] - pts[0][0]) ** 2 + (pts[1][1] - pts[0][1]) ** 2) / 2;
-      const dy = Math.sqrt((pts[2][0] - pts[1][0]) ** 2 + (pts[2][1] - pts[1][1]) ** 2) / 2;
-      const angle = Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]) * 180 / Math.PI;
-      svgParts.push(`    <ellipse cx="${ecx}" cy="${ecy}" rx="${dx}" ry="${dy}" transform="rotate(${angle},${ecx},${ecy})" ${fillAttr} stroke="${shape.stroke}" stroke-width="${sw}"${dashArray} />`);
-    } else if (shape.type === 'line') {
-      const pts = shape.vertices.map((v) => px(v));
-      if (pts.length >= 2) {
-        svgParts.push(`    <line x1="${pts[0][0]}" y1="${pts[0][1]}" x2="${pts[1][0]}" y2="${pts[1][1]}" stroke="${shape.stroke}" stroke-width="${sw}"${dashArray} />`);
-      }
+    const pointsStr = shape.vertices.map((v) => px(v).join(',')).join(' ');
+    const strokeAttr = `stroke="${shape.stroke}" stroke-width="${sw}"${dashArray}`;
+    if (isClosedShape(shape)) {
+      svgParts.push(`    <polygon points="${pointsStr}" ${fillAttr} ${strokeAttr} />`);
+    } else {
+      svgParts.push(`    <polyline points="${pointsStr}" fill="none" ${strokeAttr} />`);
     }
   }
 
@@ -876,6 +870,9 @@ function buildSvgExport(
     svgParts.push('  </g>');
   }
 
+  // --- Inset map ---
+  if (insetSvg) svgParts.push(insetSvg);
+
   // Attribution
   {
     const aFontSize = 10 * dpr;
@@ -1019,7 +1016,7 @@ const ASPECT_PRESETS: { label: string; value: AspectRatio; icon: string }[] = [
   { label: '9:16', value: '9:16', icon: '▯' },
 ];
 
-export function ExportTools({ map, overlay, setOverlay, legendEntries, annotationStore, shapeStore, markerStore, arrowStore, aspectRatio, setAspectRatio }: ExportToolsProps) {
+export function ExportTools({ map, overlay, setOverlay, legendEntries, annotationStore, shapeStore, markerStore, arrowStore, aspectRatio, setAspectRatio, deselectAll }: ExportToolsProps) {
   const updateField = <K extends keyof OverlaySettings>(key: K, value: OverlaySettings[K]) => {
     setOverlay((prev) => ({ ...prev, [key]: value }));
   };
@@ -1035,8 +1032,15 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
     });
   };
 
+  const prepareExport = async () => {
+    deselectAll();
+    // Let the tools react and update the map before it is captured
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+
   const exportJpg = async () => {
     if (!map) return;
+    await prepareExport();
     const dpr = window.devicePixelRatio || 1;
     let dataUrl = await captureCanvas('image/png'); // capture as PNG first to preserve alpha
     const mapCanvas = map.getCanvas();
@@ -1111,6 +1115,7 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
 
   const exportPng = async () => {
     if (!map) return;
+    await prepareExport();
     const dpr = window.devicePixelRatio || 1;
 
     // 1. Capture background only (hide feature layers)
@@ -1300,6 +1305,7 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
 
   const exportSvg = async () => {
     if (!map) return;
+    await prepareExport();
 
     // Capture basemap as raster PNG (hide features)
     const style = map.getStyle();
@@ -1341,7 +1347,11 @@ export function ExportTools({ map, overlay, setOverlay, legendEntries, annotatio
       'markers:', markerStore.getAll().length,
       'annotations:', annotationStore.getAll().length);
 
-    const svgString = buildSvgExport(map, bgDataUrl, annotationStore, shapeStore, markerStore, arrowStore, overlay, legendEntries);
+    const { width, height } = map.getCanvas();
+    const insetSvg = overlay.showMinimap
+      ? await buildInsetSvg(map, width, height, window.devicePixelRatio || 1)
+      : '';
+    const svgString = buildSvgExport(map, bgDataUrl, annotationStore, shapeStore, markerStore, arrowStore, overlay, legendEntries, insetSvg);
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     await downloadDataUrl(url, 'map-export.svg');
